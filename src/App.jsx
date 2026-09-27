@@ -11,6 +11,7 @@ import Navbar from "./components/Navbar";
 import AdminPanel from "./components/AdminPanel";
 import AdminOrders from "./components/AdminOrders";
 import SellerPanel from "./components/SellerPanel";
+import VisualSearch from "./components/VisualSearch";
 import "./App.css";
 
 function App() {
@@ -30,6 +31,7 @@ function App() {
         <Route path="/admin-panel" element={<AdminPanel />} />
         <Route path="/admin-orders" element={<AdminOrders />} />
         <Route path="/seller-panel" element={<SellerPanel />} />
+        <Route path="/visual-search" element={<VisualSearch />} />
       </Routes>
     </Router>
   );

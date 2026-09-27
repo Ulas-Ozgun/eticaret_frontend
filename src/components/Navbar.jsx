@@ -95,6 +95,14 @@ function Navbar({ setSearchTerm }) {
           value={query}
           onChange={handleSearchChange}
         />
+        <button
+          type="button"
+          className="btn-visual-search"
+          onClick={() => navigate("/visual-search")}
+          title="Görsel ara"
+        >
+          🔍 Görsel ara
+        </button>
       </div>
 
       {/* SAĞ MENÜ */}
