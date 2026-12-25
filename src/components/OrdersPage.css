@@ -39,6 +39,11 @@
   font-size: 1.2rem;
 }
 
+.order-status {
+  margin-top: 6px;
+  color: #ff6600;
+}
+
 .order-date {
   color: #999;
   font-size: 0.9rem;

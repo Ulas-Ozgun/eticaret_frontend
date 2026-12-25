@@ -1,0 +1,180 @@
+.hero-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(280px, 0.95fr);
+  gap: 32px;
+  align-items: center;
+  padding: 48px 7vw 28px;
+}
+
+.hero-kicker {
+  letter-spacing: 0.18em;
+  font-size: 0.75rem;
+  color: #8a8178;
+  margin-bottom: 12px;
+}
+
+.hero-copy h1 {
+  font-family: "Fraunces", serif;
+  font-size: clamp(2.4rem, 5vw, 4.4rem);
+  line-height: 0.95;
+  font-weight: 560;
+  max-width: 11ch;
+  color: #171411;
+}
+
+.hero-lead {
+  margin-top: 18px;
+  max-width: 36ch;
+  color: #5c564f;
+  line-height: 1.6;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 28px;
+  flex-wrap: wrap;
+}
+
+.hero-actions button {
+  border: 0;
+  border-radius: 999px;
+  padding: 12px 18px;
+  background: #171411;
+  color: #f7f4ef;
+  cursor: pointer;
+}
+
+.hero-ghost {
+  background: transparent !important;
+  color: #171411 !important;
+  box-shadow: inset 0 0 0 1px #171411;
+}
+
+.hero-scene {
+  position: relative;
+  height: 420px;
+  overflow: hidden;
+  perspective: 1200px;
+  transform-style: preserve-3d;
+}
+
+.hero-orbit,
+.hero-orbit-late,
+.hero-fallback {
+  position: absolute;
+  inset: 12% 16%;
+  border-radius: 50%;
+  border: 1px solid rgba(23, 20, 17, 0.12);
+  transform: rotateX(68deg);
+  animation: orbit-spin 16s linear infinite;
+}
+
+.hero-orbit-late {
+  inset: 22% 26%;
+  animation-duration: 22s;
+  animation-direction: reverse;
+}
+
+.hero-fallback {
+  background: radial-gradient(circle, #efe7dc, transparent 70%);
+  border: 0;
+}
+
+.hero-card {
+  position: absolute;
+  width: 46%;
+  aspect-ratio: 3 / 4;
+  border-radius: 22px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 24px 50px rgba(23, 20, 17, 0.16);
+  transform-style: preserve-3d;
+}
+
+.hero-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hero-card-1 {
+  left: 8%;
+  top: 18%;
+  animation: float-a 7s ease-in-out infinite;
+}
+
+.hero-card-2 {
+  right: 6%;
+  top: 8%;
+  width: 40%;
+  animation: float-b 8s ease-in-out infinite;
+}
+
+.hero-card-3 {
+  left: 28%;
+  bottom: 4%;
+  width: 38%;
+  animation: float-c 6.5s ease-in-out infinite;
+}
+
+@keyframes orbit-spin {
+  from { transform: rotateX(68deg) rotateZ(0deg); }
+  to { transform: rotateX(68deg) rotateZ(360deg); }
+}
+
+@keyframes float-a {
+  0%, 100% { transform: rotateY(-18deg) rotateX(8deg) translateZ(30px) translateY(0); }
+  50% { transform: rotateY(-12deg) rotateX(4deg) translateZ(48px) translateY(-12px); }
+}
+
+@keyframes float-b {
+  0%, 100% { transform: rotateY(16deg) rotateX(6deg) translateZ(10px) translateY(0); }
+  50% { transform: rotateY(10deg) rotateX(2deg) translateZ(36px) translateY(10px); }
+}
+
+@keyframes float-c {
+  0%, 100% { transform: rotateY(-6deg) rotateX(10deg) translateZ(50px); }
+  50% { transform: rotateY(4deg) rotateX(6deg) translateZ(64px) translateY(-8px); }
+}
+
+@media (max-width: 900px) {
+  .hero-stage {
+    grid-template-columns: 1fr;
+    padding: 20px 18px 4px;
+    gap: 12px;
+  }
+
+  .hero-copy h1 {
+    font-size: 2.2rem;
+  }
+
+  .hero-lead {
+    margin-top: 10px;
+  }
+
+  .hero-actions {
+    margin-top: 16px;
+  }
+
+  .hero-scene {
+    height: 210px;
+  }
+
+  .hero-card {
+    width: 38%;
+  }
+
+  .hero-card-2,
+  .hero-card-3 {
+    width: 34%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-orbit,
+  .hero-orbit-late,
+  .hero-card {
+    animation: none;
+  }
+}

@@ -1,14 +1,24 @@
 import React, { useEffect, useState } from "react";
-import axios from "axios";
+import apiClient from "../services/apiClient.js";
 import "./AdminPanel.css";
 import Pagination from "./Pagination";
+import ProductForm from "./ProductForm";
 import useHybridPagination from "../hooks/useHybridPagination";
 
 import { API_URL, assetUrl } from "../config/api.js";
+import {
+  approveSeller,
+  getSellerRequests,
+  rejectSeller,
+} from "../services/AuthService.js";
+import { getAllReviews } from "../services/OrderService.js";
 
 function AdminPanel() {
   const [pendingProducts, setPendingProducts] = useState([]);
+  const [sellerRequests, setSellerRequests] = useState([]);
+  const [reviews, setReviews] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [contactMessages, setContactMessages] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [newProduct, setNewProduct] = useState({
     name: "",
@@ -64,19 +74,38 @@ function AdminPanel() {
       loadPendingProducts();
       loadOrders();
       loadOptions();
+      loadSellerRequests();
+      loadReviews();
+      loadContactMessages();
     }
   }, [role]);
 
   useEffect(() => {
-    axios.get(`${API_URL}/Category`).then((res) => setCategories(res.data));
-    axios
+    apiClient.get(`${API_URL}/Category`).then((res) => setCategories(res.data));
+    apiClient
       .get(`${API_URL}/SubCategory`)
       .then((res) => setSubCategories(res.data));
   }, []);
 
+  const loadSellerRequests = async () => {
+    try {
+      setSellerRequests(await getSellerRequests());
+    } catch {
+      setSellerRequests([]);
+    }
+  };
+
+  const loadReviews = async () => {
+    try {
+      setReviews(await getAllReviews());
+    } catch {
+      setReviews([]);
+    }
+  };
+
   const loadPendingProducts = async () => {
     try {
-      const res = await axios.get(`${API_URL}/Product/pending`);
+      const res = await apiClient.get(`${API_URL}/Product/pending`);
       setPendingProducts(res.data || []);
     } catch (error) {
       console.error("Bekleyen ürünler yüklenemedi:", error);
@@ -84,15 +113,26 @@ function AdminPanel() {
     }
   };
 
+  const loadContactMessages = async () => {
+    try {
+      const res = await apiClient.get(`${API_URL}/contact`);
+      setContactMessages(res.data || []);
+    } catch {
+      setContactMessages([]);
+    }
+  };
+
   const loadOrders = async () => {
-    const res = await axios.get(`${API_URL}/Order/all`);
+    const res = await apiClient.get(`${API_URL}/Order/all`, {
+      params: { userId: localStorage.getItem("userId") },
+    });
     setOrders(res.data);
   };
 
   const loadOptions = async () => {
     const [bedenRes, numaraRes] = await Promise.all([
-      axios.get(`${API_URL}/Beden`),
-      axios.get(`${API_URL}/Numara`),
+      apiClient.get(`${API_URL}/Beden`),
+      apiClient.get(`${API_URL}/Numara`),
     ]);
     setBedenler(bedenRes.data);
     setNumaralar(numaraRes.data);
@@ -104,7 +144,14 @@ function AdminPanel() {
     const subs = subCategories.filter((sc) => sc.categoryId === Number(value));
     setFilteredSubs(subs);
     setSelectedSubCategory("");
+    setSelectedBedenler([]);
+    setSelectedNumaralar([]);
   };
+
+  const selectedCategoryName =
+    categories.find((cat) => cat.id === Number(newProduct.categoryId))?.name || "";
+  const showBedenler = selectedCategoryName.toLowerCase().includes("giyim");
+  const showNumaralar = selectedCategoryName.toLowerCase().includes("ayakkabı");
 
   const handleAddOrUpdate = async (e) => {
     e.preventDefault();
@@ -125,13 +172,13 @@ function AdminPanel() {
     selectedNumaralar.forEach((id) => formData.append("NumaraIds", id));
 
     if (editingId) {
-      await axios.put(`${API_URL}/Product/${editingId}`, formData, {
+      await apiClient.put(`${API_URL}/Product/${editingId}`, formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       alert("✏️ Ürün güncellendi");
       setEditingId(null);
     } else {
-      await axios.post(`${API_URL}/Product/add-with-image`, formData, {
+      await apiClient.post(`${API_URL}/Product/add-with-image`, formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       alert("✅ Ürün eklendi");
@@ -161,6 +208,14 @@ function AdminPanel() {
     setFilteredSubs(subs);
     setSelectedSubCategory(product.subCategoryId || "");
 
+    Promise.all([
+      apiClient.get(`${API_URL}/Beden/byProduct/${product.id}`),
+      apiClient.get(`${API_URL}/Numara/byProduct/${product.id}`),
+    ]).then(([bedenRes, numaraRes]) => {
+      setSelectedBedenler((bedenRes.data || []).map((item) => item.id));
+      setSelectedNumaralar((numaraRes.data || []).map((item) => item.id));
+    });
+
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -182,7 +237,7 @@ function AdminPanel() {
 
   const handleDelete = async (id) => {
     if (!window.confirm("Silmek istediğine emin misin?")) return;
-    await axios.delete(`${API_URL}/Product/${id}`);
+    await apiClient.delete(`${API_URL}/Product/${id}`);
     refreshProducts();
   };
 
@@ -202,76 +257,82 @@ function AdminPanel() {
     <div className="admin-panel">
       <h1>🛠️ Admin Paneli</h1>
 
-      {/* FORM */}
-      <form className="add-form" onSubmit={handleAddOrUpdate}>
-        <input
-          placeholder="Ürün Adı"
-          value={newProduct.name}
-          onChange={(e) =>
-            setNewProduct({ ...newProduct, name: e.target.value })
-          }
-        />
-        <input
-          placeholder="Açıklama"
-          value={newProduct.description}
-          onChange={(e) =>
-            setNewProduct({ ...newProduct, description: e.target.value })
-          }
-        />
-        <input
-          placeholder="Fiyat"
-          type="number"
-          value={newProduct.price}
-          onChange={(e) =>
-            setNewProduct({ ...newProduct, price: e.target.value })
-          }
-        />
-        <input
-          placeholder="Stok"
-          type="number"
-          value={newProduct.stock}
-          onChange={(e) =>
-            setNewProduct({ ...newProduct, stock: e.target.value })
-          }
-        />
-
-        <label>Kategori</label>
-        <select value={newProduct.categoryId} onChange={handleCategoryChange}>
-          <option value="">Seçiniz</option>
-          {categories.map((cat) => (
-            <option key={cat.id} value={cat.id}>
-              {cat.name}
-            </option>
+      <h2>Satıcı başvuruları</h2>
+      {sellerRequests.length === 0 ? (
+        <p>Bekleyen satıcı başvurusu yok.</p>
+      ) : (
+        <ul>
+          {sellerRequests.map((item) => (
+            <li key={item.id}>
+              {item.name} ({item.email}){" "}
+              <button
+                type="button"
+                onClick={async () => {
+                  await approveSeller(item.id);
+                  loadSellerRequests();
+                }}
+              >
+                Onayla
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await rejectSeller(item.id);
+                  loadSellerRequests();
+                }}
+              >
+                Reddet
+              </button>
+            </li>
           ))}
-        </select>
+        </ul>
+      )}
 
-        <label>Alt Kategori</label>
-        <select
-          value={selectedSubCategory}
-          onChange={(e) => setSelectedSubCategory(e.target.value)}
-        >
-          <option value="">Seçiniz</option>
-          {filteredSubs.map((sub) => (
-            <option key={sub.id} value={sub.id}>
-              {sub.name}
-            </option>
+      <h2>Yorum moderasyonu</h2>
+      {reviews.length === 0 ? (
+        <p>Yorum yok.</p>
+      ) : (
+        <ul>
+          {reviews.slice(0, 20).map((review) => (
+            <li key={review.id}>
+              {review.productName}: {review.comment} ({review.rating}){" "}
+              <button
+                type="button"
+                onClick={async () => {
+                  await apiClient.delete(`${API_URL}/Review/${review.id}`);
+                  loadReviews();
+                }}
+              >
+                Sil
+              </button>
+            </li>
           ))}
-        </select>
+        </ul>
+      )}
 
-        <input type="file" accept="image/*" onChange={handleImageChange} />
-        {previewUrl && (
-          <img src={previewUrl} width="120" style={{ borderRadius: 8 }} />
-        )}
-
-        <button type="submit">
-          {editingId ? "💾 Güncelle" : "➕ Ürün Ekle"}
-        </button>
-        {editingId && (
-          <button onClick={resetForm} type="button">
-            ❌ İptal
-          </button>
-        )}
-      </form>
+      <ProductForm
+        editingId={editingId}
+        newProduct={newProduct}
+        setNewProduct={setNewProduct}
+        categories={categories}
+        filteredSubs={filteredSubs}
+        selectedSubCategory={selectedSubCategory}
+        setSelectedSubCategory={setSelectedSubCategory}
+        handleCategoryChange={handleCategoryChange}
+        previewUrl={previewUrl}
+        handleImageChange={handleImageChange}
+        imageFile={imageFile}
+        bedenler={bedenler}
+        numaralar={numaralar}
+        selectedBedenler={selectedBedenler}
+        setSelectedBedenler={setSelectedBedenler}
+        selectedNumaralar={selectedNumaralar}
+        setSelectedNumaralar={setSelectedNumaralar}
+        showBedenler={showBedenler}
+        showNumaralar={showNumaralar}
+        onSubmit={handleAddOrUpdate}
+        onReset={resetForm}
+      />
 
       {/* Bekleyen Ürünler */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
@@ -280,7 +341,7 @@ function AdminPanel() {
           onClick={async () => {
             if (window.confirm("Tüm bekleyen ürünleri onaylamak istediğinize emin misiniz?")) {
               try {
-                const res = await axios.post(`${API_URL}/Product/approve-all`);
+                const res = await apiClient.post(`${API_URL}/Product/approve-all`);
                 alert(res.data.message || "✅ Tüm ürünler onaylandı!");
                 loadPendingProducts();
                 refreshProducts();
@@ -336,7 +397,7 @@ function AdminPanel() {
                     onClick={async () => {
                       if (window.confirm(`"${p.name}" ürününü onaylamak istediğinize emin misiniz?`)) {
                         try {
-                          await axios.post(`${API_URL}/Product/${p.id}/approve`);
+                          await apiClient.post(`${API_URL}/Product/${p.id}/approve`);
                           alert(`✅ "${p.name}" onaylandı ve yayınlandı!`);
                           loadPendingProducts();
                           refreshProducts();
@@ -363,7 +424,7 @@ function AdminPanel() {
                       if (reason !== null) {
                         try {
                           const reasonParam = reason ? `?reason=${encodeURIComponent(reason)}` : '';
-                          await axios.post(`${API_URL}/Product/${p.id}/reject${reasonParam}`);
+                          await apiClient.post(`${API_URL}/Product/${p.id}/reject${reasonParam}`);
                           alert(`❌ "${p.name}" reddedildi ve silindi.`);
                           loadPendingProducts();
                           refreshProducts();
@@ -498,6 +559,24 @@ function AdminPanel() {
             />
           )}
         </>
+      )}
+
+      <h2>İletişim mesajları {contactMessages.length > 0 && `(${contactMessages.length})`}</h2>
+      {contactMessages.length === 0 ? (
+        <p>Henüz iletişim mesajı yok.</p>
+      ) : (
+        <div className="contact-admin-list">
+          {contactMessages.map((item) => (
+            <article key={item.id} className="contact-admin-item">
+              <header>
+                <strong>{item.name}</strong>
+                <a href={`mailto:${item.email}`}>{item.email}</a>
+                <span>{new Date(item.createdAt).toLocaleString("tr-TR")}</span>
+              </header>
+              <p>{item.message}</p>
+            </article>
+          ))}
+        </div>
       )}
 
       {/* Siparişler */}

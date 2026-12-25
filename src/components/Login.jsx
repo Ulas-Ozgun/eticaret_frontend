@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { loginUser } from "../services/AuthService";
+import { Link } from "react-router-dom";
+import { loginUser, persistAuth } from "../services/AuthService";
 import "./Auth.css";
 
 function Login() {
@@ -16,17 +17,12 @@ function Login() {
       // 🔹 Backend'den kullanıcı bilgilerini al
       const data = await loginUser(form.email, form.password);
 
-      // 🔹 Kullanıcı bilgilerini localStorage'a kaydet
-      localStorage.setItem("userId", data.id || data.userId);
-      localStorage.setItem("userName", data.name || "Kullanıcı");
-      localStorage.setItem("role", data.role || "User"); // 🔥 ROL bilgisini ekledik
+      persistAuth(data);
 
       setMessage("✅ Giriş başarılı! Hoş geldin " + (data.name || "Kullanıcı"));
 
       // Ana sayfaya yönlendir
       window.location.href = "/";
-
-      console.log("Giriş sonucu:", data);
     } catch (error) {
       setMessage(
         "❌ Giriş başarısız: " + (error.response?.data?.message || "Hata")
@@ -56,6 +52,9 @@ function Login() {
         <button type="submit">Giriş Yap</button>
       </form>
       <p>{message}</p>
+      <p>
+        <Link to="/forgot-password">Şifremi unuttum</Link>
+      </p>
     </div>
   );
 }

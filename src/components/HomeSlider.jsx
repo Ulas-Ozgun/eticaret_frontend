@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import axios from "axios";
+import apiClient from "../services/apiClient.js";
 import "./HomeSlider.css";
 import { API_URL, assetUrl } from "../config/api.js";
 
@@ -9,7 +9,7 @@ function HomeSlider() {
 
   useEffect(() => {
     const loadImages = async () => {
-      const res = await axios.get(`${API_URL}/Product/slider`);
+      const res = await apiClient.get(`${API_URL}/Product/slider`);
       setImages(res.data);
     };
 

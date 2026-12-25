@@ -1,15 +1,26 @@
-import axios from "axios";
+import apiClient from "./apiClient.js";
 import { API_URL } from "../config/api.js";
 
-const PRODUCT_API_URL = `${API_URL}/Product`;
-
-export const getProducts = async () => {
-  const response = await axios.get(PRODUCT_API_URL);
+export const getProduct = async (id) => {
+  const response = await apiClient.get(`${API_URL}/Product/${id}`);
   return response.data;
 };
 
-export const addProduct = async (product) => {
-  const response = await axios.post(PRODUCT_API_URL, product);
+export const getRelatedProducts = async (id, limit = 10) => {
+  const response = await apiClient.get(
+    `${API_URL}/Product/${id}/related?limit=${limit}`
+  );
   return response.data;
 };
-console.log("API URL:", PRODUCT_API_URL);
+
+export const getDiscountedProducts = async (limit = 20) => {
+  const response = await apiClient.get(
+    `${API_URL}/Product/discounted?limit=${limit}`
+  );
+  return response.data;
+};
+
+export const getPendingProducts = async () => {
+  const response = await apiClient.get(`${API_URL}/Product/pending`);
+  return response.data;
+};

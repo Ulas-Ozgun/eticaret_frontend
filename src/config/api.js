@@ -1,10 +1,22 @@
 /**
  * Backend kökü (protokol + host + port, sonda / yok).
- * Mobil ile aynı API: varsayılan http://localhost:5103 (launchSettings "http" profili).
- * Farklı makine / IP için .env içinde VITE_API_ORIGIN kullan.
+ * Yerelde varsayılan http://localhost:5103.
+ * Production build'de VITE_API_ORIGIN boşsa aynı origin kullanılır; reverse proxy /api ve /images yönlendirir.
  */
-const raw = import.meta.env.VITE_API_ORIGIN || "http://localhost:5103";
-export const API_ORIGIN = String(raw).replace(/\/$/, "");
+function resolveOrigin() {
+  const raw = import.meta.env.VITE_API_ORIGIN;
+  if (raw != null && String(raw).trim() !== "") {
+    return String(raw).replace(/\/$/, "");
+  }
+
+  if (import.meta.env.PROD && typeof window !== "undefined") {
+    return window.location.origin;
+  }
+
+  return "http://localhost:5103";
+}
+
+export const API_ORIGIN = resolveOrigin();
 
 /** /api öneki ile controller kökü */
 export const API_URL = `${API_ORIGIN}/api`;

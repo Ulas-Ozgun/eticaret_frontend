@@ -1,21 +1,36 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
+import apiClient from "../services/apiClient.js";
+import { getCartCount } from "../services/CartService.js";
+import { getFavoriteCount } from "../services/FavoriteService.js";
+import { logoutUser } from "../services/AuthService.js";
+import {
+  clearSession,
+  getRole,
+  getUserName,
+  isLoggedIn,
+  SESSION_EVENT,
+} from "../services/session.js";
 import "./Navbar.css";
 
 import { API_URL } from "../config/api.js";
 
-function Navbar({ setSearchTerm }) {
+function Navbar() {
   const navigate = useNavigate();
-  const userId = localStorage.getItem("userId");
-  const userName = localStorage.getItem("userName");
-  const role = localStorage.getItem("role");
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const [sessionTick, setSessionTick] = useState(0);
+  const loggedIn = isLoggedIn();
+  const userName = getUserName();
+  const role = getRole();
 
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(searchParams.get("q") || "");
   const [categories, setCategories] = useState([]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [cartCount, setCartCount] = useState(0);
+  const [favCount, setFavCount] = useState(0);
 
-  // Kategori isimlerini düzenle (görünüm için)
   const getDisplayName = (categoryName) => {
     if (categoryName === "Elektronik") {
       return "Saat";
@@ -23,41 +38,62 @@ function Navbar({ setSearchTerm }) {
     return categoryName;
   };
 
-  // 🔥 Sadece ana kategoriler çekiliyor (Kitap hariç)
   useEffect(() => {
-    axios.get(`${API_URL}/Category`).then((res) => {
-      // Kitap kategorisini filtrele
-      const filtered = res.data.filter(cat => 
-        cat.name && cat.name.toLowerCase() !== "kitap"
-      );
-      setCategories(filtered);
+    const sync = () => setSessionTick((n) => n + 1);
+    window.addEventListener(SESSION_EVENT, sync);
+    return () => window.removeEventListener(SESSION_EVENT, sync);
+  }, []);
+
+  useEffect(() => {
+    setQuery(searchParams.get("q") || "");
+  }, [searchParams]);
+
+  useEffect(() => {
+    apiClient.get(`${API_URL}/Category`).then((res) => {
+      setCategories(res.data || []);
     });
   }, []);
 
-  // Çıkış
-  const handleLogout = () => {
-    localStorage.removeItem("userId");
-    localStorage.removeItem("userName");
-    localStorage.removeItem("role");
+  useEffect(() => {
+    if (!loggedIn) {
+      setCartCount(0);
+      setFavCount(0);
+      return;
+    }
+    getCartCount().then(setCartCount).catch(() => setCartCount(0));
+    getFavoriteCount().then(setFavCount).catch(() => setFavCount(0));
+  }, [loggedIn, sessionTick, location.pathname]);
+
+  const handleLogout = async () => {
+    await logoutUser();
+    clearSession();
     navigate("/login");
   };
 
-  // Arama
   const handleSearchChange = (e) => {
     const value = e.target.value;
     setQuery(value);
-    setSearchTerm(value);
-    navigate("/");
+    const params = new URLSearchParams(location.search);
+    if (value) params.set("q", value);
+    else params.delete("q");
+    navigate(`/?${params.toString()}`);
+  };
+
+  const goCategory = (catId) => {
+    const params = new URLSearchParams();
+    params.set("catId", String(catId));
+    navigate(`/?${params.toString()}`);
+    setDropdownOpen(false);
+    setMenuOpen(false);
   };
 
   return (
     <nav className="navbar">
       <div className="navbar-left">
         <h2 className="logo" onClick={() => navigate("/")}>
-          🛍️ ÖZGÜN <span>SHOP</span>
+          ÖZGÜN <span>SHOP</span>
         </h2>
 
-        {/* KATEGORİLER BUTONU */}
         <div className="category-menu">
           <button
             className="category-button"
@@ -66,17 +102,13 @@ function Navbar({ setSearchTerm }) {
             Kategoriler ▾
           </button>
 
-          {/* 🔥 SADECE ANA KATEGORİLER */}
           {dropdownOpen && (
             <div className="category-dropdown">
               {categories.map((cat) => (
                 <div
                   key={cat.id}
                   className="category-item"
-                  onClick={() => {
-                    navigate(`/?catId=${cat.id}`);
-                    setDropdownOpen(false);
-                  }}
+                  onClick={() => goCategory(cat.id)}
                 >
                   {getDisplayName(cat.name)}
                 </div>
@@ -86,7 +118,6 @@ function Navbar({ setSearchTerm }) {
         </div>
       </div>
 
-      {/* ARAMA */}
       <div className="navbar-center">
         <input
           type="text"
@@ -105,16 +136,27 @@ function Navbar({ setSearchTerm }) {
         </button>
       </div>
 
-      {/* SAĞ MENÜ */}
-      <div className="navbar-right">
-        {userId && (
+      <button
+        type="button"
+        className="navbar-toggle"
+        onClick={() => setMenuOpen((open) => !open)}
+      >
+        Menü
+      </button>
+
+      <div className={`navbar-right ${menuOpen ? "open" : ""}`}>
+        {loggedIn && (
           <>
             <span className="welcome">
               Hoş geldin, <b>{userName}</b>
             </span>
 
+            <button onClick={() => navigate("/profile")} className="btn-profile">
+              Profil
+            </button>
+
             <button onClick={() => navigate("/cart")} className="btn-cart">
-              🛒 Sepetim
+              🛒 Sepetim{cartCount > 0 ? ` (${cartCount})` : ""}
             </button>
 
             <button onClick={() => navigate("/orders")} className="btn-orders">
@@ -122,8 +164,14 @@ function Navbar({ setSearchTerm }) {
             </button>
 
             <button onClick={() => navigate("/favorites")} className="btn-fav">
-              ❤️ Favorilerim
+              ❤️ Favorilerim{favCount > 0 ? ` (${favCount})` : ""}
             </button>
+
+            {role === "User" && (
+              <button onClick={() => navigate("/seller-apply")} className="btn-profile">
+                Satıcı ol
+              </button>
+            )}
 
             {role?.toLowerCase() === "admin" && (
               <>
@@ -144,14 +192,12 @@ function Navbar({ setSearchTerm }) {
             )}
 
             {role?.toLowerCase() === "satıcı" && (
-              <>
-                <button
-                  onClick={() => navigate("/seller-panel")}
-                  className="btn-admin"
-                >
-                  🏪 Satıcı Paneli
-                </button>
-              </>
+              <button
+                onClick={() => navigate("/seller-panel")}
+                className="btn-admin"
+              >
+                🏪 Satıcı Paneli
+              </button>
             )}
 
             <button onClick={handleLogout} className="btn-logout">
@@ -160,7 +206,7 @@ function Navbar({ setSearchTerm }) {
           </>
         )}
 
-        {!userId && (
+        {!loggedIn && (
           <>
             <button onClick={() => navigate("/login")} className="btn-login">
               🔐 Giriş Yap

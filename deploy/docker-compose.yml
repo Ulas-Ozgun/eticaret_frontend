@@ -1,0 +1,101 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: bitirme_projesi
+      POSTGRES_USER: ozgun
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ozgun -d bitirme_projesi"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+    environment:
+      MP_MAX_MESSAGES: 5000
+
+  api:
+    build:
+      context: ${BACKEND_CONTEXT:-../../../source/repos/bitirme_projesi/bitirme_projesi}
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:5103
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=bitirme_projesi;Username=ozgun;Password=${POSTGRES_PASSWORD}
+      Jwt__Key: ${JWT_KEY}
+      Jwt__Issuer: OzgunShop
+      Jwt__Audience: OzgunShop
+      Jwt__AdminSetupKey: ${ADMIN_SETUP_KEY}
+      Embed__Key: ${EMBED_KEY}
+      Embed__BaseUrl: http://clip:8000
+      Embed__Enabled: ${EMBED_ENABLED:-false}
+      Gemini__ApiKey: ${GEMINI_API_KEY:-}
+      Cors__Origins: ${PUBLIC_ORIGIN}
+      Proxy__Enabled: "true"
+      Auth__CookieSameSite: Lax
+      Auth__CookieSecure: "true"
+      Storage__Root: /app/wwwroot
+      Smtp__Host: ${SMTP_HOST:-mailpit}
+      Smtp__Port: ${SMTP_PORT:-1025}
+      Smtp__User: ${SMTP_USER:-}
+      Smtp__Password: ${SMTP_PASSWORD:-}
+      Smtp__From: ${SMTP_FROM:-noreply@localhost}
+      Smtp__EnableSsl: ${SMTP_ENABLE_SSL:-false}
+      Shop__PublicUrl: ${PUBLIC_URL}
+      Shop__ContactEmail: ${CONTACT_EMAIL:-iletisim@localhost}
+    volumes:
+      - ${MEDIA_DIR:-./media}:/app/wwwroot
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    restart: unless-stopped
+
+  clip:
+    profiles: ["visual"]
+    build:
+      context: ${BACKEND_CONTEXT:-../../../source/repos/bitirme_projesi/bitirme_projesi}/ai_service
+    environment:
+      EMBED_KEY: ${EMBED_KEY}
+      CLIP_HOST: 0.0.0.0
+      CLIP_PORT: "8000"
+      CLIP_CORS_ORIGINS: ${PUBLIC_ORIGIN}
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ${FRONTEND_CONTEXT:-..}
+      args:
+        VITE_API_ORIGIN: ""
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

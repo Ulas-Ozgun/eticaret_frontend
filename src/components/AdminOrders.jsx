@@ -1,23 +1,31 @@
 import React, { useEffect, useState } from "react";
-import axios from "axios";
+import {
+  deleteOrder,
+  getAllOrders,
+  updateOrderStatus,
+} from "../services/OrderService.js";
 import "./AdminOrders.css";
-import { API_URL } from "../config/api.js";
+import { getRole, getUserId, isLoggedIn } from "../services/session.js";
 
 function AdminOrders() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [selectedOrder, setSelectedOrder] = useState(null); // 🔹 Modal için seçilen sipariş
+  const isAdmin = isLoggedIn() && getRole() === "Admin" && !!getUserId();
 
   useEffect(() => {
+    if (!isAdmin) {
+      setLoading(false);
+      return;
+    }
     fetchOrders();
-  }, []);
+  }, [isAdmin]);
 
   const fetchOrders = async () => {
     try {
-      const res = await axios.get(`${API_URL}/Order/all`);
-      setOrders(res.data);
-      console.log("📦 Backend'ten gelen siparişler:", res.data);
+      const data = await getAllOrders();
+      setOrders(data);
       setLoading(false);
     } catch (error) {
       console.error("Siparişleri çekerken hata:", error);
@@ -26,20 +34,33 @@ function AdminOrders() {
   };
 
   const handleStatusChange = async (id, newStatus) => {
+    let shipping = {};
+    if (newStatus === "Kargoda") {
+      const carrier = window.prompt("Kargo firması");
+      const trackingNumber = window.prompt("Takip numarası");
+      if (!carrier || !trackingNumber) {
+        setMessage("Kargoya vermek için firma ve takip numarası gerekli.");
+        fetchOrders();
+        return;
+      }
+      shipping = { carrier, trackingNumber };
+    }
+
     try {
-      await axios.put(`${API_URL}/Order/${id}`, { status: newStatus });
+      await updateOrderStatus(id, newStatus, null, shipping);
       setMessage("✅ Sipariş durumu güncellendi.");
       fetchOrders();
     } catch (error) {
       console.error("Durum güncellenemedi:", error);
-      setMessage("❌ Güncelleme başarısız.");
+      setMessage(error.response?.data?.message || "❌ Güncelleme başarısız.");
+      fetchOrders();
     }
   };
 
   const handleDelete = async (id) => {
     if (!window.confirm("Bu siparişi silmek istediğine emin misin?")) return;
     try {
-      await axios.delete(`${API_URL}/Order/${id}`);
+      await deleteOrder(id);
       setMessage("🗑️ Sipariş silindi.");
       fetchOrders();
     } catch (error) {
@@ -55,6 +76,12 @@ function AdminOrders() {
   const closeModal = () => {
     setSelectedOrder(null);
   };
+
+  if (!isAdmin) {
+    return (
+      <h2 style={{ padding: 50, color: "red" }}>🚫 Bu sayfaya erişimin yok</h2>
+    );
+  }
 
   if (loading) return <p>Yükleniyor...</p>;
 
@@ -91,6 +118,7 @@ function AdminOrders() {
                   <option value="Hazırlanıyor">Hazırlanıyor</option>
                   <option value="Kargoda">Kargoda</option>
                   <option value="Teslim Edildi">Teslim Edildi</option>
+                  <option value="İptal">İptal</option>
                 </select>
               </td>
               <td>{new Date(order.orderDate).toLocaleDateString()}</td>
@@ -143,6 +171,15 @@ function AdminOrders() {
             </p>
             <p>
               <strong>Durum:</strong> {selectedOrder.status}
+            </p>
+            <p>
+              <strong>Kargo:</strong>{" "}
+              {selectedOrder.trackingNumber
+                ? `${selectedOrder.carrier} / ${selectedOrder.trackingNumber}`
+                : "Henüz yok"}
+            </p>
+            <p>
+              <strong>Kargo ücreti:</strong> {selectedOrder.shippingFee || 0} ₺
             </p>
             <p>
               <strong>Tarih:</strong>{" "}

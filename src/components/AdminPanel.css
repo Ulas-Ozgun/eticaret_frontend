@@ -3,6 +3,39 @@
   background-color: #fff9f3;
   min-height: 100vh;
 }
+
+.contact-admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 28px;
+}
+
+.contact-admin-item {
+  background: white;
+  border: 1px solid #f0dccb;
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.contact-admin-item header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-bottom: 8px;
+  color: #5c564f;
+  font-size: 0.92rem;
+}
+
+.contact-admin-item a {
+  color: #c45100;
+}
+
+.contact-admin-item p {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.45;
+}
 h1 {
   color: #ff6600;
 }

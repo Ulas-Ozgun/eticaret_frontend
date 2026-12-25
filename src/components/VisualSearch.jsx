@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { API_URL, assetUrl } from "../config/api.js";
+import { getToken, isLoggedIn } from "../services/session.js";
 import "./VisualSearch.css";
 
 const SEARCH_URL = `${API_URL}/Product/search-by-image`;
@@ -67,10 +68,19 @@ function VisualSearch() {
       const formData = new FormData();
       formData.append("image", file);
 
+      if (!isLoggedIn()) {
+        setError("Görsel arama için giriş yapmalısınız.");
+        setLoading(false);
+        return;
+      }
+
       try {
+        const token = getToken();
         const response = await fetch(SEARCH_URL, {
           method: "POST",
           body: formData,
+          credentials: "include",
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
 
         const text = await response.text();
@@ -226,7 +236,7 @@ function VisualSearch() {
         <h1 className="visual-search-title">Görsel ara</h1>
         <p className="visual-search-subtitle">
           Bilgisayarınızdan bir fotoğraf yükleyin veya kameranızla çekin; size yakın ürünleri
-          bulalım.
+          bulalım. Fotoğraf yalnızca arama için işlenir, kaydedilmez.
         </p>
 
         <div className="visual-search-actions">

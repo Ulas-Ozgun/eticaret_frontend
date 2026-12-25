@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import axios from "axios";
+import apiClient from "../services/apiClient.js";
 import "./AdminPanel.css";
 import Pagination from "./Pagination";
+import ProductForm from "./ProductForm";
 import useHybridPagination from "../hooks/useHybridPagination";
 
 import { API_URL, assetUrl } from "../config/api.js";
@@ -64,11 +65,12 @@ function SellerPanel() {
       loadOrders();
       loadOptions();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role, userId]);
 
   useEffect(() => {
-    axios.get(`${API_URL}/Category`).then((res) => setCategories(res.data));
-    axios
+    apiClient.get(`${API_URL}/Category`).then((res) => setCategories(res.data));
+    apiClient
       .get(`${API_URL}/SubCategory`)
       .then((res) => setSubCategories(res.data));
   }, []);
@@ -76,7 +78,9 @@ function SellerPanel() {
   const loadOrders = async () => {
     if (!userId) return;
     try {
-      const res = await axios.get(`${API_URL}/Order/all?sellerId=${userId}`);
+      const res = await apiClient.get(`${API_URL}/Order/all`, {
+        params: { sellerId: userId, userId },
+      });
       setOrders(res.data);
     } catch (error) {
       console.error("Siparişler yüklenemedi:", error);
@@ -85,8 +89,8 @@ function SellerPanel() {
 
   const loadOptions = async () => {
     const [bedenRes, numaraRes] = await Promise.all([
-      axios.get(`${API_URL}/Beden`),
-      axios.get(`${API_URL}/Numara`),
+      apiClient.get(`${API_URL}/Beden`),
+      apiClient.get(`${API_URL}/Numara`),
     ]);
     setBedenler(bedenRes.data);
     setNumaralar(numaraRes.data);
@@ -94,8 +98,6 @@ function SellerPanel() {
 
   const handleCategoryChange = (e) => {
     const value = e.target.value;
-    const selectedCategory = categories.find(cat => cat.id === Number(value));
-
     setNewProduct({ ...newProduct, categoryId: value });
     const subs = subCategories.filter((sc) => sc.categoryId === Number(value));
     setFilteredSubs(subs);
@@ -134,13 +136,13 @@ function SellerPanel() {
 
     try {
       if (editingId) {
-        await axios.put(`${API_URL}/Product/${editingId}?userId=${userId}`, formData, {
+        await apiClient.put(`${API_URL}/Product/${editingId}?userId=${userId}`, formData, {
           headers: { "Content-Type": "multipart/form-data" },
         });
         alert("✏️ Ürün güncellendi");
         setEditingId(null);
       } else {
-        await axios.post(`${API_URL}/Product/add-with-image?userId=${userId}`, formData, {
+        await apiClient.post(`${API_URL}/Product/add-with-image?userId=${userId}`, formData, {
           headers: { "Content-Type": "multipart/form-data" },
         });
         if (role === "Satıcı") {
@@ -170,12 +172,19 @@ function SellerPanel() {
     });
     setSelectedSubCategory(product.subCategoryId || "");
 
-    axios
-      .get(`${API_URL}/Product/${product.id}`)
-      .then((res) => {
-        const p = res.data;
-      })
-      .catch((err) => console.error("Ürün detayı yüklenemedi:", err));
+    setPreviewUrl(assetUrl(product.imageUrl));
+    const subs = subCategories.filter(
+      (sc) => sc.categoryId === product.categoryId
+    );
+    setFilteredSubs(subs);
+    Promise.all([
+      apiClient.get(`${API_URL}/Beden/byProduct/${product.id}`),
+      apiClient.get(`${API_URL}/Numara/byProduct/${product.id}`),
+    ]).then(([bedenRes, numaraRes]) => {
+      setSelectedBedenler((bedenRes.data || []).map((item) => item.id));
+      setSelectedNumaralar((numaraRes.data || []).map((item) => item.id));
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleDelete = async (id) => {
@@ -187,7 +196,7 @@ function SellerPanel() {
     }
 
     try {
-      await axios.delete(`${API_URL}/Product/${id}?userId=${userId}`);
+      await apiClient.delete(`${API_URL}/Product/${id}?userId=${userId}`);
       alert("🗑️ Ürün silindi");
       refreshProducts();
     } catch (error) {
@@ -226,10 +235,22 @@ function SellerPanel() {
   const handleOrderStatusChange = async (orderId, newStatus) => {
     if (!userId) return;
 
+    let carrier;
+    let trackingNumber;
+    if (newStatus === "Kargoda") {
+      carrier = window.prompt("Kargo firması");
+      trackingNumber = window.prompt("Takip numarası");
+      if (!carrier || !trackingNumber) {
+        alert("Kargoya vermek için firma ve takip numarası gerekli.");
+        loadOrders();
+        return;
+      }
+    }
+
     try {
-      await axios.put(
-        `${API_URL}/Order/${orderId}?sellerId=${userId}`,
-        { status: newStatus }
+      await apiClient.put(
+        `${API_URL}/Order/${orderId}?sellerId=${userId}&userId=${userId}`,
+        { status: newStatus, carrier, trackingNumber }
       );
       alert("✅ Sipariş durumu güncellendi");
       loadOrders();
@@ -251,165 +272,30 @@ function SellerPanel() {
     <div className="admin-panel">
       <h1>🏪 Satıcı Paneli</h1>
 
-      {/* Ürün Ekleme Formu */}
       <h2>{editingId ? "✏️ Ürün Düzenle" : "➕ Yeni Ürün Ekle"}</h2>
-      <form onSubmit={handleAddOrUpdate} className="add-form">
-        <input
-          type="text"
-          placeholder="Ürün Adı"
-          value={newProduct.name}
-          onChange={(e) =>
-            setNewProduct({ ...newProduct, name: e.target.value })
-          }
-          required
-        />
-
-        <textarea
-          placeholder="Açıklama"
-          value={newProduct.description}
-          onChange={(e) =>
-            setNewProduct({ ...newProduct, description: e.target.value })
-          }
-        />
-
-        <input
-          type="number"
-          placeholder="Fiyat"
-          value={newProduct.price}
-          onChange={(e) =>
-            setNewProduct({ ...newProduct, price: e.target.value })
-          }
-          required
-        />
-
-        <input
-          type="number"
-          placeholder="Stok"
-          value={newProduct.stock}
-          onChange={(e) =>
-            setNewProduct({ ...newProduct, stock: parseInt(e.target.value) || 0 })
-          }
-          required
-        />
-
-        <select
-          value={newProduct.categoryId}
-          onChange={handleCategoryChange}
-          required
-        >
-          <option value="">Kategori Seç</option>
-          {categories.map((cat) => (
-            <option key={cat.id} value={cat.id}>
-              {cat.name}
-            </option>
-          ))}
-        </select>
-
-        {filteredSubs.length > 0 && (
-          <select
-            value={selectedSubCategory}
-            onChange={(e) => setSelectedSubCategory(e.target.value)}
-          >
-            <option value="">Alt Kategori (Opsiyonel)</option>
-            {filteredSubs.map((sub) => (
-              <option key={sub.id} value={sub.id}>
-                {sub.name}
-              </option>
-            ))}
-          </select>
-        )}
-
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          <input
-            type="file"
-            accept="image/*"
-            onChange={handleImageChange}
-            id="image-upload"
-            style={{ display: "none" }}
-          />
-          <label htmlFor="image-upload" style={{
-            padding: "8px 15px",
-            background: "#f5f5f5",
-            border: "1px solid #ccc",
-            borderRadius: "6px",
-            cursor: "pointer",
-            fontSize: "14px"
-          }}>
-            📷 Dosya Seç
-          </label>
-          <span style={{ fontSize: "14px", color: "#666" }}>
-            {imageFile ? imageFile.name : "Dosya seçilmedi"}
-          </span>
-          {previewUrl && (
-            <img src={previewUrl} alt="Önizleme" style={{ maxWidth: "60px", maxHeight: "60px", borderRadius: "6px" }} />
-          )}
-        </div>
-
-        {showBedenler && bedenler.length > 0 && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
-            <span style={{ fontWeight: "600", marginRight: "10px" }}>Bedenler:</span>
-            {bedenler.map((b) => (
-              <label key={b.id} style={{ display: "flex", alignItems: "center", gap: "5px", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={selectedBedenler.includes(b.id)}
-                  onChange={(e) => {
-                    if (e.target.checked) {
-                      setSelectedBedenler([...selectedBedenler, b.id]);
-                    } else {
-                      setSelectedBedenler(
-                        selectedBedenler.filter((id) => id !== b.id)
-                      );
-                    }
-                  }}
-                />
-                {b.bedenAdi || b.BedenAdi || b.name}
-              </label>
-            ))}
-          </div>
-        )}
-
-        {showNumaralar && numaralar.length > 0 && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
-            <span style={{ fontWeight: "600", marginRight: "10px" }}>Numaralar:</span>
-            {numaralar.map((n) => (
-              <label key={n.id} style={{ display: "flex", alignItems: "center", gap: "5px", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={selectedNumaralar.includes(n.id)}
-                  onChange={(e) => {
-                    if (e.target.checked) {
-                      setSelectedNumaralar([...selectedNumaralar, n.id]);
-                    } else {
-                      setSelectedNumaralar(
-                        selectedNumaralar.filter((id) => id !== n.id)
-                      );
-                    }
-                  }}
-                />
-                {n.numara || n.NumaraDegeri || n.name}
-              </label>
-            ))}
-          </div>
-        )}
-
-        <button type="submit">
-          {editingId ? "💾 Güncelle" : "➕ Ürün Ekle"}
-        </button>
-
-        {editingId && (
-          <button onClick={resetForm} type="button" style={{
-            background: "#6c757d",
-            color: "white",
-            padding: "10px 15px",
-            border: "none",
-            borderRadius: "8px",
-            cursor: "pointer"
-          }}>
-            ❌ İptal
-          </button>
-        )}
-      </form>
+      <ProductForm
+        editingId={editingId}
+        newProduct={newProduct}
+        setNewProduct={setNewProduct}
+        categories={categories}
+        filteredSubs={filteredSubs}
+        selectedSubCategory={selectedSubCategory}
+        setSelectedSubCategory={setSelectedSubCategory}
+        handleCategoryChange={handleCategoryChange}
+        previewUrl={previewUrl}
+        handleImageChange={handleImageChange}
+        imageFile={imageFile}
+        bedenler={bedenler}
+        numaralar={numaralar}
+        selectedBedenler={selectedBedenler}
+        setSelectedBedenler={setSelectedBedenler}
+        selectedNumaralar={selectedNumaralar}
+        setSelectedNumaralar={setSelectedNumaralar}
+        showBedenler={showBedenler}
+        showNumaralar={showNumaralar}
+        onSubmit={handleAddOrUpdate}
+        onReset={resetForm}
+      />
 
       {/* Ürün Listesi — Hybrid Pagination */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "30px", flexWrap: "wrap", gap: "12px" }}>
@@ -559,6 +445,7 @@ function SellerPanel() {
                   <option value="Hazırlanıyor">Hazırlanıyor</option>
                   <option value="Kargoda">Kargoda</option>
                   <option value="Teslim Edildi">Teslim Edildi</option>
+                  <option value="İptal">İptal</option>
                 </select>
               </td>
               <td>

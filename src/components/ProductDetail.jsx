@@ -1,8 +1,18 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import axios from "axios";
+import apiClient from "../services/apiClient.js";
+import { addToCart as addCartItem } from "../services/CartService.js";
+import { getFavoriteIds, toggleFavorite } from "../services/FavoriteService.js";
+import { getUserId, isLoggedIn } from "../services/session.js";
 import { API_URL, assetUrl } from "../config/api.js";
 import "./ProductDetail.css";
+
+function creditParts(text) {
+  const raw = typeof text === "string" ? text.trim() : "";
+  const match = raw.match(/^(.*?)\s*\((https?:\/\/[^)]+)\)\s*$/);
+  if (!match) return { label: raw, href: "" };
+  return { label: match[1].trim(), href: match[2] };
+}
 
 function pickAiSummary(data) {
   if (!data || typeof data !== "object") return "";
@@ -14,9 +24,11 @@ function ProductDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
 
-  const userId = localStorage.getItem("userId");
+  const userId = getUserId();
 
   const [product, setProduct] = useState(null);
+  const [loadError, setLoadError] = useState("");
+  const [favorited, setFavorited] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const [selectedSize, setSelectedSize] = useState("");
 
@@ -41,7 +53,7 @@ function ProductDetail() {
 
     const saveRecentView = async () => {
       try {
-        await axios.post(`${API_URL}/RecentViews`, {
+        await apiClient.post(`${API_URL}/RecentViews`, {
           userId: Number(userId),
           productId: Number(id),
         });
@@ -61,14 +73,26 @@ function ProductDetail() {
   useEffect(() => {
     const fetchProduct = async () => {
       try {
-        const res = await axios.get(`${API_URL}/Product/${id}`);
+        const res = await apiClient.get(`${API_URL}/Product/${id}`);
         setProduct(res.data);
+        setLoadError("");
       } catch (err) {
-        console.error("Ürün getirilemedi:", err);
+        setProduct(null);
+        setLoadError(err.response?.status === 404 ? "Ürün bulunamadı." : "Ürün getirilemedi.");
       }
     };
 
     if (id) fetchProduct();
+  }, [id]);
+
+  useEffect(() => {
+    if (!isLoggedIn() || !id) {
+      setFavorited(false);
+      return;
+    }
+    getFavoriteIds()
+      .then((ids) => setFavorited(ids.includes(Number(id))))
+      .catch(() => setFavorited(false));
   }, [id]);
 
   // 🔹 Önerilen ürünleri getir (aynı kategori)
@@ -76,7 +100,7 @@ function ProductDetail() {
     if (!id) return;
     const fetchRelated = async () => {
       try {
-        const res = await axios.get(`${API_URL}/Product/${id}/related?limit=10`);
+        const res = await apiClient.get(`${API_URL}/Product/${id}/related?limit=10`);
         setRelatedProducts(res.data || []);
       } catch {
         setRelatedProducts([]);
@@ -88,7 +112,7 @@ function ProductDetail() {
   // 🔹 3) Ürüne ait yorumları getir
   const fetchReviews = async () => {
     try {
-      const res = await axios.get(`${API_URL}/Review/${id}`);
+      const res = await apiClient.get(`${API_URL}/Review/${id}`);
       const sorted = res.data.sort(
         (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
       );
@@ -107,6 +131,7 @@ function ProductDetail() {
 
   useEffect(() => {
     if (id) fetchReviews();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   // Gemini özet arka planda yazılınca yakala (mobil ile aynı mantık)
@@ -123,7 +148,7 @@ function ProductDetail() {
     setAiLoading(true);
 
     const fetchFreshProduct = async () => {
-      const res = await axios.get(`${API_URL}/Product/${id}`, {
+      const res = await apiClient.get(`${API_URL}/Product/${id}`, {
         params: { _t: Date.now() },
         headers: {
           "Cache-Control": "no-cache",
@@ -178,7 +203,7 @@ function ProductDetail() {
 
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
-      axios
+      apiClient
         .get(`${API_URL}/Product/${id}`, {
           params: { _t: Date.now() },
           headers: { "Cache-Control": "no-cache", Pragma: "no-cache" },
@@ -212,14 +237,14 @@ function ProductDetail() {
     const fetchOptions = async () => {
       try {
         if (product?.category?.name === "Giyim") {
-          const res = await axios.get(`${API_URL}/Beden/byProduct/${id}`);
+          const res = await apiClient.get(`${API_URL}/Beden/byProduct/${id}`);
           setBedenler(res.data);
         } else {
           setBedenler([]);
         }
 
         if (product?.category?.name === "Ayakkabı") {
-          const res = await axios.get(`${API_URL}/Numara/byProduct/${id}`);
+          const res = await apiClient.get(`${API_URL}/Numara/byProduct/${id}`);
           setNumaralar(res.data);
         } else {
           setNumaralar([]);
@@ -234,50 +259,40 @@ function ProductDetail() {
 
   // 🔹 5) Sepete ekle
   const addToCart = async () => {
-    if (!userId) {
+    if (!isLoggedIn()) {
       alert("🔐 Lütfen giriş yap!");
       return;
     }
 
-    if (
-      !selectedSize &&
-      (product.category?.name === "Giyim" ||
-        product.category?.name === "Ayakkabı")
-    ) {
+    const needsSize =
+      (product.category?.name === "Giyim" && bedenler.length > 0) ||
+      (product.category?.name === "Ayakkabı" && numaralar.length > 0);
+
+    if (!selectedSize && needsSize) {
       alert("👕 veya 👟 için lütfen beden/numara seçin!");
       return;
     }
 
     try {
-      await axios.post(`${API_URL}/Cart`, {
-        userId: parseInt(userId),
-        productId: product.id,
-        quantity,
-        selectedSize,
-      });
-      alert("🛒 Ürün sepete eklendi!");
+      await addCartItem(product.id, quantity, selectedSize);
+      alert("Ürün sepete eklendi!");
     } catch (err) {
-      console.error("Sepete eklenemedi:", err);
-      alert("🚫 Sepete eklenirken hata oluştu!");
+      alert(err.response?.data?.message || "Sepete eklenirken hata oluştu!");
     }
   };
 
   // 🔹 6) Favorilere ekle
   const addToFavorites = async () => {
-    if (!userId) {
+    if (!isLoggedIn()) {
       alert("🔐 Favorilere eklemek için giriş yap!");
       return;
     }
 
     try {
-      await axios.post(`${API_URL}/Favorite`, {
-        userId: parseInt(userId),
-        productId: product.id,
-      });
-      alert("❤️ Ürün favorilere eklendi!");
+      const data = await toggleFavorite(product.id);
+      setFavorited(Boolean(data.favorited));
     } catch (err) {
-      console.error("Favori eklenemedi:", err);
-      alert("🚫 Favori eklenirken hata oluştu!");
+      alert(err.response?.data?.message || "Favori güncellenirken hata oluştu!");
     }
   };
 
@@ -285,7 +300,7 @@ function ProductDetail() {
   const submitReview = async (e) => {
     e.preventDefault();
 
-    if (!userId) {
+    if (!isLoggedIn()) {
       alert("Yorum yapmak için giriş yapmalısın!");
       return;
     }
@@ -295,19 +310,18 @@ function ProductDetail() {
     }
 
     try {
-      await axios.post(`${API_URL}/Review`, {
+      await apiClient.post(`${API_URL}/Review`, {
         productId: parseInt(id),
         userId: parseInt(userId),
         comment: newComment,
         rating: parseInt(rating),
       });
-      alert("✅ Yorum eklendi!");
+      alert("Yorum eklendi!");
       setNewComment("");
       setRating(0);
       fetchReviews();
     } catch (err) {
-      console.error("Yorum eklenemedi:", err);
-      alert("🚫 Yorum eklenirken hata oluştu!");
+      alert(err.response?.data?.message || "Yorum eklenirken hata oluştu!");
     }
   };
 
@@ -319,7 +333,7 @@ function ProductDetail() {
     if (!confirmDelete) return;
 
     try {
-      await axios.delete(`${API_URL}/Review/${reviewId}?userId=${userId}`);
+      await apiClient.delete(`${API_URL}/Review/${reviewId}?userId=${userId}`);
       alert("🗑️ Yorum silindi!");
       fetchReviews();
     } catch (err) {
@@ -328,35 +342,82 @@ function ProductDetail() {
     }
   };
 
-  if (!product) {
-    return <p style={{ padding: "50px" }}>Yükleniyor...</p>;
+  if (loadError) {
+    return (
+      <p style={{ padding: "50px" }}>
+        {loadError}{" "}
+        <button type="button" onClick={() => navigate("/")}>
+          Ana sayfa
+        </button>
+      </p>
+    );
   }
+
+  if (!product) {
+    return <p className="detail-loading">Yükleniyor...</p>;
+  }
+
+  const tiltStage = (event) => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const stage = event.currentTarget;
+    const rect = stage.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width - 0.5;
+    const y = (event.clientY - rect.top) / rect.height - 0.5;
+    stage.style.setProperty("--ry", `${x * 10}deg`);
+    stage.style.setProperty("--rx", `${y * -8}deg`);
+  };
+
+  const resetStage = (event) => {
+    event.currentTarget.style.setProperty("--rx", "0deg");
+    event.currentTarget.style.setProperty("--ry", "0deg");
+  };
+
+  const sizeOptions =
+    product.category?.name === "Giyim"
+      ? bedenler.map((item) => ({ id: item.id, label: item.bedenAdi }))
+      : product.category?.name === "Ayakkabı"
+        ? numaralar.map((item) => ({ id: item.id, label: String(item.numaraDegeri) }))
+        : [];
 
   return (
     <div className="detail-page">
+      <button type="button" className="detail-back" onClick={() => navigate("/")}>
+        Koleksiyona dön
+      </button>
+
       <div className="detail-top">
-        <div className="detail-left">
-          <img
-            src={
-              !product.imageUrl
-                ? "https://via.placeholder.com/150"
-                : assetUrl(product.imageUrl)
-            }
-            alt={product.name}
-            className={`detail-image ${
-              product.stock <= 0 ? "out-of-stock" : ""
-            }`}
-          />
+        <div
+          className="detail-left"
+          onMouseMove={tiltStage}
+          onMouseLeave={resetStage}
+        >
+          <div className="detail-stage">
+            <img
+              src={
+                !product.imageUrl
+                  ? "https://via.placeholder.com/150"
+                  : assetUrl(product.imageUrl)
+              }
+              alt={product.name}
+              className={`detail-image ${
+                product.stock <= 0 ? "out-of-stock" : ""
+              }`}
+            />
+          </div>
         </div>
 
         <div className="detail-right">
-          <h2 className="detail-name">{product.name}</h2>
+          <p className="detail-kicker">
+            {product.category?.name || "Koleksiyon"}
+            {product.subCategory?.name ? ` · ${product.subCategory.name}` : ""}
+          </p>
+          <h1 className="detail-name">{product.name}</h1>
 
           {averageRating > 0 ? (
             <div className="average-rating">
-              {"⭐".repeat(Math.round(averageRating))}{" "}
+              <span className="avg-stars">{"★".repeat(Math.round(averageRating))}</span>
               <span className="avg-value">
-                {averageRating} / 5 ({reviews.length} yorum)
+                {averageRating} / 5 · {reviews.length} yorum
               </span>
             </div>
           ) : (
@@ -364,98 +425,93 @@ function ProductDetail() {
           )}
 
           <p className="detail-description">{product.description}</p>
+          {product.imageCredit && (
+            <p className="detail-credit">
+              {creditParts(product.imageCredit).label}
+              {creditParts(product.imageCredit).href ? (
+                <>
+                  {" "}
+                  <a
+                    href={creditParts(product.imageCredit).href}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Kaynak
+                  </a>
+                </>
+              ) : null}
+            </p>
+          )}
 
           <div className="detail-meta">
-            <p>
-              <strong>Kategori:</strong>{" "}
-              {product.category?.name || "Belirtilmemiş"} <br />
-              <strong>Durum:</strong>{" "}
-              {product.stock > 0 ? (
-                <span className="in-stock">
-                  Stokta var ({product.stock} adet)
-                </span>
-              ) : (
-                <span className="out-stock">Tükendi</span>
-              )}
-            </p>
+            <span className={product.stock > 0 ? "in-stock" : "out-stock"}>
+              {product.stock > 0 ? `Stokta · ${product.stock} adet` : "Tükendi"}
+            </span>
           </div>
 
-          {/* 🔹 Dinamik beden/numara seçimi */}
-          {product.category?.name === "Giyim" && (
+          {sizeOptions.length > 0 && (
             <div className="option-group">
-              <label>Beden Seç:</label>
-              <select
-                value={selectedSize}
-                onChange={(e) => setSelectedSize(e.target.value)}
-              >
-                <option value="">Seçiniz</option>
-                {bedenler.map((b) => (
-                  <option key={b.id} value={b.bedenAdi}>
-                    {b.bedenAdi}
-                  </option>
+              <label>{product.category?.name === "Ayakkabı" ? "Numara" : "Beden"}</label>
+              <div className="size-chips">
+                {sizeOptions.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={selectedSize === option.label ? "active" : ""}
+                    onClick={() => setSelectedSize(option.label)}
+                  >
+                    {option.label}
+                  </button>
                 ))}
-              </select>
+              </div>
             </div>
           )}
 
-          {product.category?.name === "Ayakkabı" && (
-            <div className="option-group">
-              <label>Numara Seç:</label>
-              <select
-                value={selectedSize}
-                onChange={(e) => setSelectedSize(e.target.value)}
-              >
-                <option value="">Seçiniz</option>
-                {numaralar.map((n) => (
-                  <option key={n.id} value={n.numaraDegeri}>
-                    {n.numaraDegeri}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div className="detail-price">{product.price} ₺</div>
-
-          <div className="detail-quantity">
-            <button
-              onClick={() => setQuantity(Math.max(1, quantity - 1))}
-              className="qty-btn"
-            >
-              -
-            </button>
-            <span className="qty-value">{quantity}</span>
-            <button
-              onClick={() => setQuantity(quantity + 1)}
-              className="qty-btn"
-            >
-              +
-            </button>
+          <div className="detail-price-row">
+            {product.oldPrice && product.oldPrice > product.price && (
+              <span className="detail-old-price">{product.oldPrice} ₺</span>
+            )}
+            <div className="detail-price">{product.price} ₺</div>
           </div>
 
-          <div className="detail-buttons">
-            <button
-              className="btn-add-cart"
-              onClick={addToCart}
-              disabled={product.stock <= 0}
-              style={{
-                opacity: product.stock <= 0 ? 0.6 : 1,
-                cursor: product.stock <= 0 ? "not-allowed" : "pointer",
-              }}
-            >
-              🛒 Sepete Ekle
-            </button>
-            <button className="btn-add-fav" onClick={addToFavorites}>
-              ❤️ Favorilere Ekle
-            </button>
+          <div className="detail-buy-row">
+            <div className="detail-quantity">
+              <button
+                onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                className="qty-btn"
+                type="button"
+              >
+                −
+              </button>
+              <span className="qty-value">{quantity}</span>
+              <button
+                onClick={() => setQuantity(Math.min(product.stock || 1, quantity + 1))}
+                className="qty-btn"
+                type="button"
+              >
+                +
+              </button>
+            </div>
+
+            <div className="detail-buttons">
+              <button
+                className="btn-add-cart"
+                onClick={addToCart}
+                disabled={product.stock <= 0}
+              >
+                Sepete ekle
+              </button>
+              <button className="btn-add-fav" onClick={addToFavorites} type="button">
+                {favorited ? "Favoriden çıkar" : "Favorilere ekle"}
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* 🔹 ÖNERİLEN ÜRÜNLER */}
       {relatedProducts.length > 0 && (
         <div className="related-section">
-          <h3>✨ Önerilen Ürünler</h3>
+          <h3>Önerilen ürünler</h3>
           <div className="related-slider">
             {relatedProducts.map((rp) => (
               <div
@@ -488,10 +544,7 @@ function ProductDetail() {
           <div className="ai-summary-card" aria-live="polite">
             <div className="ai-summary-inner">
               <div className="ai-summary-header">
-                <span className="ai-summary-icon" aria-hidden>
-                  ✨
-                </span>
-                <h3 className="ai-summary-title">Yapay Zeka Analizi</h3>
+                <h3 className="ai-summary-title">Yapay zeka analizi</h3>
               </div>
               {aiLoading ? (
                 <div className="ai-summary-loading">
@@ -507,7 +560,7 @@ function ProductDetail() {
 
       {/* 🔹 ALTTA YORUM BÖLÜMÜ */}
       <div className="reviews-section">
-        <h3>📝 Ürün Yorumları</h3>
+        <h3>Yorumlar</h3>
 
         <div className="add-review">
           <textarea
@@ -517,10 +570,10 @@ function ProductDetail() {
           />
           <div className="review-controls">
             <select value={rating} onChange={(e) => setRating(e.target.value)}>
-              <option value="0">Puan seçin ⭐</option>
+              <option value="0">Puan seçin</option>
               {[1, 2, 3, 4, 5].map((r) => (
                 <option key={r} value={r}>
-                  {r} ⭐
+                  {r} / 5
                 </option>
               ))}
             </select>
@@ -538,14 +591,14 @@ function ProductDetail() {
                   <strong>
                     {r.userName ? r.userName : `Kullanıcı #${r.userId || "?"}`}
                   </strong>
-                  <span className="stars">{"⭐".repeat(r.rating)}</span>
+                  <span className="stars">{"★".repeat(r.rating)}</span>
 
                   {parseInt(userId) === r.userId && (
                     <button
                       className="delete-btn"
                       onClick={() => deleteReview(r.id)}
                     >
-                      🗑️ Sil
+                      Sil
                     </button>
                   )}
                 </div>

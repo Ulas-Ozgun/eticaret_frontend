@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import axios from "axios";
+import apiClient from "../services/apiClient.js";
 import { API_URL } from "../config/api.js";
 
 export default function useHybridPagination({
@@ -45,7 +46,7 @@ export default function useHybridPagination({
         if (sortBy) params.sortBy = sortBy;
         if (excludeDiscounted) params.excludeDiscounted = true;
 
-        const res = await axios.get(`${API_URL}/Product/paginated`, {
+        const res = await apiClient.get(`${API_URL}/Product/paginated`, {
           params,
           signal: abortControllerRef.current.signal,
         });

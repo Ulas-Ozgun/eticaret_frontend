@@ -1,37 +1,46 @@
 import React, { useEffect, useState } from "react";
-import axios from "axios";
+import {
+  getFavorites,
+  removeFavorite as deleteFavorite,
+} from "../services/FavoriteService.js";
 import "./FavoritesPage.css";
 
-import { API_URL, assetUrl } from "../config/api.js";
+import { assetUrl } from "../config/api.js";
+import { getUserId, isLoggedIn } from "../services/session.js";
 
 function FavoritesPage() {
   const [favorites, setFavorites] = useState([]);
-  const userId = localStorage.getItem("userId");
+  const userId = getUserId();
+  const loggedIn = isLoggedIn();
 
   // 🔹 Sayfa yüklendiğinde favorileri getir
   useEffect(() => {
     const fetchFavorites = async () => {
-      if (!userId) return;
+      if (!loggedIn) return;
       try {
-        const res = await axios.get(`${API_URL}/Favorite/get/${userId}`);
-        setFavorites(res.data);
+        const data = await getFavorites(userId);
+        setFavorites(data);
       } catch (err) {
         console.error("Favoriler yüklenemedi:", err);
       }
     };
 
     fetchFavorites();
-  }, [userId]); // ✅ sadece userId değişince yeniden çalışır
+  }, [loggedIn, userId]);
 
   // 🔹 Favoriden kaldırma işlemi
   const removeFavorite = async (id) => {
     try {
-      await axios.delete(`${API_URL}/Favorite/${id}`);
+      await deleteFavorite(id);
       setFavorites(favorites.filter((f) => f.id !== id));
     } catch (err) {
       console.error("Favori silinemedi:", err);
     }
   };
+
+  if (!loggedIn) {
+    return <p style={{ padding: "30px" }}>🔐 Lütfen giriş yapın.</p>;
+  }
 
   return (
     <div className="favorites-container">
